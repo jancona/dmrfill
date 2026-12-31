@@ -355,10 +355,8 @@ func main() {
 }
 func getChannelName(id string, codeplug Codeplug) string {
 	for _, ch := range codeplug.Channels {
-		if ch.Analog.ID == id {
-			return ch.Analog.Name
-		} else if ch.Digital.ID == id {
-			return ch.Digital.Name
+		if ch.GetID() == id {
+			return ch.GetName()
 		}
 	}
 	return ""
@@ -388,7 +386,7 @@ func NewID(ids []IDer, defaultPrefix string) string {
 	if len(ids) == 0 {
 		return defaultPrefix + "1"
 	}
-	var prefix string
+	prefix := defaultPrefix
 	var lastNumber int
 	for _, id := range ids {
 		m := idRegex.FindAllStringSubmatch(id.GetID(), -1)

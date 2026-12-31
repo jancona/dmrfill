@@ -239,7 +239,7 @@ type Codeplug struct {
 			Name       string                 `yaml:"name"`
 			Number     int                    `yaml:"number"`
 			Additional map[string]interface{} `yaml:",inline"` // Any new keys will show up here to be roundtripped
-		} `yaml:"dmr,flow"`
+		} `yaml:"dmr,flow,omitempty"`
 		Additional map[string]interface{} `yaml:",inline"` // Any new keys will show up here to be roundtripped
 	} `yaml:"radioIDs"`
 	Contacts    []*Contact   `yaml:"contacts"`
@@ -301,17 +301,67 @@ type Codeplug struct {
 	Additional map[string]interface{} `yaml:",inline"` // Any new keys will show up here to be roundtripped
 }
 
+// Channel holds one channel. QDMR 0.14 renamed the "analog" and "digital" channel
+// types to "fm" and "dmr". We read the old names into Analog and Digital, and
+// always write the new ones, which older QDMR versions also read.
+//
+// Existing channels that already use the newer names (fm, am, dmr, m17) stay in
+// Additional, so they are written back just as they were read. They are kept as
+// nodes because decoding would lose !default tags.
 type Channel struct {
-	Digital    Digital                `yaml:"digital,omitempty"`
-	Analog     Analog                 `yaml:"analog,omitempty"`
-	Additional map[string]interface{} `yaml:",inline"` // Any new keys will show up here to be roundtripped
+	Digital    Digital              `yaml:"digital,omitempty"`
+	Analog     Analog               `yaml:"analog,omitempty"`
+	Additional map[string]yaml.Node `yaml:",inline"` // Any new keys will show up here to be roundtripped
+}
+
+func (c Channel) MarshalYAML() (interface{}, error) {
+	switch {
+	case c.Analog.ID != "":
+		return map[string]Analog{"fm": c.Analog}, nil
+	case c.Digital.ID != "":
+		return map[string]Digital{"dmr": c.Digital}, nil
+	default:
+		type plain Channel // drops this method, to avoid recursion
+		return plain(c), nil
+	}
 }
 
 func (c Channel) GetID() string {
 	if c.Analog.ID != "" {
 		return c.Analog.ID
 	}
-	return c.Digital.ID
+	if c.Digital.ID != "" {
+		return c.Digital.ID
+	}
+	return additionalField(c.Additional, "id")
+}
+
+func (c Channel) GetName() string {
+	if c.Analog.ID != "" {
+		return c.Analog.Name
+	}
+	if c.Digital.ID != "" {
+		return c.Digital.Name
+	}
+	return additionalField(c.Additional, "name")
+}
+
+// additionalField returns a field of an element whose type we don't model, such
+// as the "id" in {m17: {id: ch1, name: ...}}, or "" if there isn't one.
+func additionalField(additional map[string]yaml.Node, field string) string {
+	// QDMR elements have a single key, their type
+	for _, element := range additional {
+		if element.Kind != yaml.MappingNode {
+			continue
+		}
+		// a mapping's Content alternates keys and values
+		for i := 0; i+1 < len(element.Content); i += 2 {
+			if element.Content[i].Value == field {
+				return element.Content[i+1].Value
+			}
+		}
+	}
+	return ""
 }
 
 type Digital struct {
@@ -340,27 +390,27 @@ type Digital struct {
 		// ThroughMode         bool                   `yaml:"throughMode"`
 		Additional map[string]interface{} `yaml:",inline"` // Any new keys will show up here to be roundtripped
 	} `yaml:"anytone"`
-	Power      DefaultableString      `yaml:"power"`
-	Timeout    DefaultableInt         `yaml:"timeout"`
-	Vox        DefaultableInt         `yaml:"vox"`
-	Additional map[string]interface{} `yaml:",inline"` // Any new keys will show up here to be roundtripped
+	Power      DefaultableString    `yaml:"power"`
+	Timeout    DefaultableInt       `yaml:"timeout"`
+	Vox        DefaultableInt       `yaml:"vox"`
+	Additional map[string]yaml.Node `yaml:",inline"` // Any new keys will show up here to be roundtripped
 }
 
 type Analog struct {
-	ID          string                 `yaml:"id"`
-	Name        string                 `yaml:"name"`
-	RxFrequency string                 `yaml:"rxFrequency"`
-	TxFrequency string                 `yaml:"txFrequency"`
-	RxOnly      bool                   `yaml:"rxOnly"`
-	Admit       string                 `yaml:"admit"`
-	Bandwidth   string                 `yaml:"bandwidth"`
-	Power       DefaultableString      `yaml:"power"`
-	Timeout     DefaultableInt         `yaml:"timeout"`
-	Vox         DefaultableInt         `yaml:"vox"`
-	RxTone      Tone                   `yaml:"rxTone,flow,omitempty"`
-	TxTone      Tone                   `yaml:"txTone,flow,omitempty"`
-	Squelch     DefaultableInt         `yaml:"squelch"`
-	Additional  map[string]interface{} `yaml:",inline"` // Any new keys will show up here to be roundtripped
+	ID          string               `yaml:"id"`
+	Name        string               `yaml:"name"`
+	RxFrequency string               `yaml:"rxFrequency"`
+	TxFrequency string               `yaml:"txFrequency"`
+	RxOnly      bool                 `yaml:"rxOnly"`
+	Admit       string               `yaml:"admit"`
+	Bandwidth   string               `yaml:"bandwidth"`
+	Power       DefaultableString    `yaml:"power"`
+	Timeout     DefaultableInt       `yaml:"timeout"`
+	Vox         DefaultableInt       `yaml:"vox"`
+	RxTone      Tone                 `yaml:"rxTone,flow,omitempty"`
+	TxTone      Tone                 `yaml:"txTone,flow,omitempty"`
+	Squelch     DefaultableInt       `yaml:"squelch"`
+	Additional  map[string]yaml.Node `yaml:",inline"` // Any new keys will show up here to be roundtripped
 }
 
 type Zone struct {
@@ -391,15 +441,19 @@ func (t *Tone) Set(val string) error {
 }
 
 type Contact struct {
-	DMR  DMR  `yaml:"dmr,flow,omitempty"`
-	DTMF DTMF `yaml:"dtmf,flow,omitempty"`
+	DMR        DMR                  `yaml:"dmr,flow,omitempty"`
+	DTMF       DTMF                 `yaml:"dtmf,flow,omitempty"`
+	Additional map[string]yaml.Node `yaml:",inline"` // Any new keys will show up here to be roundtripped
 }
 
 func (c Contact) GetID() string {
 	if c.DTMF.ID != "" {
 		return c.DTMF.ID
 	}
-	return c.DMR.ID
+	if c.DMR.ID != "" {
+		return c.DMR.ID
+	}
+	return additionalField(c.Additional, "id")
 }
 
 type DMR struct {
@@ -415,7 +469,7 @@ type DTMF struct {
 	ID         string                 `yaml:"id"`
 	Name       string                 `yaml:"name"`
 	Ring       bool                   `yaml:"ring"`
-	Number     int                    `yaml:"number"`
+	Number     yaml.Node              `yaml:"number"`  // Digits, A-D, * and #; a node keeps leading zeros
 	Additional map[string]interface{} `yaml:",inline"` // Any new keys will show up here to be roundtripped
 }
 
