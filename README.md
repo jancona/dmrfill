@@ -180,6 +180,8 @@ In the case of analog FM zone names, all repeaters go into the specified zone, s
 ### RepeaterBook
 [RepeaterBook](https://repeaterbook.com/) is Amateur Radio's most comprehensive, worldwide, FREE repeater directory. Garrett Dow, KD6KPC runs RepeaterBook as a free service and depends on advertising revenue and donations to keep it going, so please visit the [site](https://repeaterbook.com/) or use their mobile app.
 
+Whenever `dmrfill` uses RepeaterBook data, it prints a credit line to `stderr`, so the codeplug on `stdout` isn't affected.
+
 ### RadioID
 [RadioID](https://radioid.net/) issues DMR and NXDN ID's. It also maintains a DMR repeater database that includes talkgroup information. The [site](https://radioid.net/) also includes a repeater map and contact generator tool.
 
