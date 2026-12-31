@@ -22,6 +22,11 @@ const userAgent = "dmrfill/0.1 github.com/jancona/dmrfill n1adj@anconafamily.com
 
 var cachingHttpClient *http.Client
 
+// repeaterBookHttpClient shares cachingHttpClient's cache but never follows
+// redirects. Go forwards custom headers like X-RB-App-Token when following a
+// redirect, even to another host, which would disclose the user's API key.
+var repeaterBookHttpClient *http.Client
+
 func init() {
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
@@ -37,6 +42,10 @@ func init() {
 	t.MarkCachedResponses = true
 
 	cachingHttpClient = t.Client()
+	repeaterBookHttpClient = t.Client()
+	repeaterBookHttpClient.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
 }
 
 type filterFlags []filter

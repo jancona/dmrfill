@@ -2,7 +2,15 @@ package main
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -47,5 +55,135 @@ func TestFlexStringRejectsObjects(t *testing.T) {
 	var f flexString
 	if err := json.Unmarshal([]byte(`{"a":1}`), &f); err == nil {
 		t.Error("expected error for object value")
+	}
+}
+
+// Following a redirect would forward X-RB-App-Token to the redirect target.
+func TestRepeaterBookClientDoesNotFollowRedirects(t *testing.T) {
+	for _, status := range []int{301, 302, 303, 307, 308} {
+		var targetHits atomic.Int32
+		target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			targetHits.Add(1)
+		}))
+		origin := httptest.NewServer(http.RedirectHandler(target.URL, status))
+
+		req, err := http.NewRequest("GET", origin.URL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("X-RB-App-Token", "test-token")
+		req.Header.Set("Cache-Control", "no-store") // keep test responses out of the user's cache
+		resp, err := repeaterBookHttpClient.Do(req)
+		if err != nil {
+			t.Fatalf("%d: %v", status, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != status {
+			t.Errorf("got status %d, want %d", resp.StatusCode, status)
+		}
+		if n := targetHits.Load(); n != 0 {
+			t.Errorf("%d: redirect target received %d requests, want 0", status, n)
+		}
+		origin.Close()
+		target.Close()
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// The credit line must appear without -v, and never on stdout, which is
+// reserved for codeplug data.
+func TestQueryRepeaterBookAttribution(t *testing.T) {
+	oldClient, oldStdout, oldStderr := repeaterBookHttpClient, os.Stdout, os.Stderr
+	t.Cleanup(func() {
+		repeaterBookHttpClient, os.Stdout, os.Stderr = oldClient, oldStdout, oldStderr
+	})
+	repeaterBookHttpClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Status:     "200 OK",
+			Header:     http.Header{},
+			Body:       io.NopCloser(strings.NewReader(`{"count":0,"results":[]}`)),
+			Request:    r,
+		}, nil
+	})}
+
+	dir := t.TempDir()
+	outPath, errPath := filepath.Join(dir, "stdout"), filepath.Join(dir, "stderr")
+	outFile, err := os.Create(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outFile.Close()
+	errFile, err := os.Create(errPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer errFile.Close()
+	os.Stdout, os.Stderr = outFile, errFile
+
+	if _, err := QueryRepeaterBook(nil); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr, err := os.ReadFile(errPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stdout) != 0 {
+		t.Errorf("unexpected stdout: %q", stdout)
+	}
+	if got, want := string(stderr), repeaterBookAttribution+"\n"; got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
+	}
+}
+
+// RepeaterBook treats any dunit other than "k", including "km", as miles.
+func TestQueryRepeaterBookProximityUnits(t *testing.T) {
+	oldRB, oldCaching := repeaterBookHttpClient, cachingHttpClient
+	oldLocation, oldRadius, oldUnits := location, radius, radiusUnits
+	t.Cleanup(func() {
+		repeaterBookHttpClient, cachingHttpClient = oldRB, oldCaching
+		location, radius, radiusUnits = oldLocation, oldRadius, oldUnits
+	})
+
+	var query url.Values
+	stub := func(body string, onRequest func(*http.Request)) *http.Client {
+		return &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			onRequest(r)
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Status:     "200 OK",
+				Header:     http.Header{},
+				Body:       io.NopCloser(strings.NewReader(body)),
+				Request:    r,
+			}, nil
+		})}
+	}
+	cachingHttpClient = stub(`{"totalResultsCount":1,"geonames":[{"lat":"41.824","lng":"-71.4128"}]}`, func(*http.Request) {})
+	repeaterBookHttpClient = stub(`{"count":0,"results":[]}`, func(r *http.Request) { query = r.URL.Query() })
+
+	for _, c := range []struct {
+		units, wantDist string
+	}{
+		{"miles", "40.233600"},
+		{"km", "25.000000"},
+	} {
+		location, radius, radiusUnits = "Providence, RI", 25, c.units
+		if _, err := QueryRepeaterBook(nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := query.Get("dunit"); got != "k" {
+			t.Errorf("%s: dunit = %q, want %q", c.units, got, "k")
+		}
+		if got := query.Get("dist"); got != c.wantDist {
+			t.Errorf("%s: dist = %q, want %q", c.units, got, c.wantDist)
+		}
 	}
 }

@@ -14,10 +14,13 @@ import (
 
 // API Doc: https://www.repeaterbook.com/wiki/doku.php?id=api
 // Examples: https://www.repeaterbook.com/api/export.php?state=Maine&county=Cumberland
-//           https://www.repeaterbook.com/api/export.php?qtype=prox&dunit=km&lat=44.551&lng=-69.632&dist=40
+//           https://www.repeaterbook.com/api/export.php?qtype=prox&dunit=k&lat=44.551&lng=-69.632&dist=40
 
 const repeaterBookNA = "https://www.repeaterbook.com/api/export.php"
 const repeaterBookROW = "https://www.repeaterbook.com/api/exportROW.php"
+
+// Credit line requested by RepeaterBook, shown whenever its data is used
+const repeaterBookAttribution = "Data courtesy of RepeaterBook.com https://www.repeaterbook.com/"
 
 const kmPerMile = 1.609344
 
@@ -41,7 +44,7 @@ var repeaterBookProxQueryParamNames = map[string]struct{}{
 	"lat":   {}, // Proximity search latitude
 	"lng":   {}, // Proximity search longitude
 	"dist":  {}, // Proximity search distance
-	"dunit": {}, // Proximity search distance units (km, ?)
+	"dunit": {}, // Proximity search distance units (k = kilometers, m = miles)
 }
 
 // RepeaterBookResult JSON field names
@@ -87,7 +90,8 @@ func QueryRepeaterBook(filters filterFlags) (*RepeaterBookResults, error) {
 			radius = radius * kmPerMile
 		}
 		filters.Set("qtype=prox")
-		filters.Set("dunit=km")
+		// Must be "k": RepeaterBook silently treats "km" as miles
+		filters.Set("dunit=k")
 		filters.Set(fmt.Sprintf("dist=%f", radius))
 		filters.Set(fmt.Sprintf("lat=%s", gResult.Geonames[0].Lat))
 		filters.Set(fmt.Sprintf("lng=%s", gResult.Geonames[0].Lng))
@@ -147,7 +151,7 @@ func QueryRepeaterBook(filters filterFlags) (*RepeaterBookResults, error) {
 		req.Header.Set("X-RB-App-Token", repeaterBookAPIKey)
 	}
 	logVeryVerbose("RepeaterBook request headers: %s", redactKey(fmt.Sprintf("%v", req.Header)))
-	resp, err := cachingHttpClient.Do(req)
+	resp, err := repeaterBookHttpClient.Do(req)
 	if err != nil {
 		logError("Error executing HTTP request %s: %v", baseURL.String(), err)
 		os.Exit(1)
@@ -158,6 +162,10 @@ func QueryRepeaterBook(filters filterFlags) (*RepeaterBookResults, error) {
 	}
 	logVeryVerbose("response status %d", resp.StatusCode)
 	logVeryVerbose("response headers: %#v", resp.Header)
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		logError("RepeaterBook request failed: unexpected redirect (%s), not followed to protect the API key", resp.Status)
+		os.Exit(1)
+	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 		msg := fmt.Sprintf("RepeaterBook request failed: %s: %s", resp.Status, strings.TrimSpace(string(body)))
@@ -176,6 +184,7 @@ func QueryRepeaterBook(filters filterFlags) (*RepeaterBookResults, error) {
 		logError("Error parsing JSON response: %v", err)
 		os.Exit(1)
 	}
+	logInfo("%s", repeaterBookAttribution)
 	logVerbose("found %d results", result.Count)
 	// Do client filtering
 	newResults := []RepeaterBookResult{}

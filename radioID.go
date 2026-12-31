@@ -12,9 +12,9 @@ import (
 	"time"
 )
 
-// API Doc: https://radioid.net/database/api
-// Example: https://radioid.net/api/dmr/repeater/?state=Maine
-const radioIDURL = "https://radioid.net/api/dmr/repeater/"
+// API Doc: https://radioid.net/api/
+// Example: https://radioid.net/api/repeaters/dmr?id=312220&id=312300
+const radioIDURL = "https://radioid.net/api/repeaters/dmr"
 
 var talkGroupRegex = regexp.MustCompile(`Time Slot # ?(\d) [-=] Group Call (\d+)(\s*[-=]\s*([^"<>]*))?`)
 var lastUpdatedRegex = regexp.MustCompile(`Last Update: (\d+-\d+-\d+ \d+:\d+:\d+)`)

@@ -57,6 +57,7 @@ jobs:
 
     - name: Create Release
       id: create_release
+      if: github.event_name != 'pull_request'
       uses: actions/create-release@v1
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -67,6 +68,7 @@ jobs:
         prerelease: false
 
     - name: Upload Linux/amd64 Release Asset
+      if: github.event_name != 'pull_request'
       uses: actions/upload-release-asset@v1
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -77,6 +79,7 @@ jobs:
         asset_content_type: application/octet-stream
 
     - name: Upload Linux/arm64 Release Asset
+      if: github.event_name != 'pull_request'
       uses: actions/upload-release-asset@v1
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -87,6 +90,7 @@ jobs:
         asset_content_type: application/octet-stream
 
     - name: Upload Linux/arm Release Asset
+      if: github.event_name != 'pull_request'
       uses: actions/upload-release-asset@v1
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -97,6 +101,7 @@ jobs:
         asset_content_type: application/octet-stream
 
     - name: Upload MacOS/amd64 Release Asset
+      if: github.event_name != 'pull_request'
       uses: actions/upload-release-asset@v1
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -107,6 +112,7 @@ jobs:
         asset_content_type: application/octet-stream
 
     - name: Upload MacOS/arm64 Release Asset
+      if: github.event_name != 'pull_request'
       uses: actions/upload-release-asset@v1
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
