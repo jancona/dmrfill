@@ -137,6 +137,15 @@ func QueryRepeaterBook(filters filterFlags) (*RepeaterBookResults, error) {
 			}
 		}
 	}
+	if location == "" {
+		// The results are still filtered locally below
+		if param, value, ok := repeaterBookAreaList(filters, rowRepeaterBookDB); ok {
+			params.Set(param, value)
+		}
+	}
+	if rowRepeaterBookDB {
+		resultFilters = addCountryCodes(resultFilters)
+	}
 	baseURL.RawQuery = params.Encode()
 	logVerbose("RepeaterBook URL %s", baseURL.String())
 
@@ -171,6 +180,9 @@ func QueryRepeaterBook(filters filterFlags) (*RepeaterBookResults, error) {
 		msg := fmt.Sprintf("RepeaterBook request failed: %s: %s", resp.Status, strings.TrimSpace(string(body)))
 		if ra := resp.Header.Get("Retry-After"); ra != "" {
 			msg += fmt.Sprintf(" (retry after %s seconds)", ra)
+		}
+		if resp.StatusCode == http.StatusUnprocessableEntity {
+			msg += " (the search may be too broad, try fewer areas or a smaller radius)"
 		}
 		logError("%s", msg)
 		os.Exit(1)

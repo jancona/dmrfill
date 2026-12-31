@@ -110,6 +110,8 @@ Primary filter fields are:
 
 Multiple filter values can be provided, separated by commas. A repeater that matches any of the values will be included in the codeplug, so `-f 'band=2m,70cm'` will include repeaters in both the 2m and 70cm bands.
 
+A search for up to five states or provinces, such as `-f 'state=Maine,New Hampshire'`, or up to five countries with `-row`, asks RepeaterBook for just those areas in a single request. This doesn't apply when it's combined with a single-value filter such as `callsign`, `city`, `county` or `country`; `dmrfill` then has to download a larger area and filter it.
+
 ### Naming
 
 The `-zone` and `-gl` arguments allow you to specify a pattern for building the DMR zone or group list names. The value is be a string that interpolates values from the repeater being processed along with a maximum length, in order to enable building unique names in the small number of characters available.

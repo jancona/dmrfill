@@ -187,3 +187,107 @@ func TestQueryRepeaterBookProximityUnits(t *testing.T) {
 		}
 	}
 }
+
+func TestRepeaterBookAreaList(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		filters []string
+		row     bool
+		want    string // "param=value", or empty if a list can't be used
+	}{
+		{"states", []string{"state=Oregon,Washington", "mode=analog"}, false, "state_ids=41,53"},
+		{"leading zero and province", []string{"state=California,British Columbia"}, false, "state_ids=06,CA02"},
+		{"locally filtered fields", []string{"state=Maine,New Hampshire", "band=2m,70cm", "county=York,Cumberland"}, false, "state_ids=23,33"},
+		{"duplicates", []string{"state=Maine,Maine"}, false, "state_ids=23"},
+		{"five states", []string{"state=Maine,Vermont,Ohio,Utah,Iowa"}, false, "state_ids=23,50,39,49,19"},
+		{"six states", []string{"state=Maine,Vermont,Ohio,Utah,Iowa,Texas"}, false, ""},
+		{"countries", []string{"country=Italy,Austria"}, true, "countries=IT,AT"},
+		{"country name and code", []string{"country=Italy,AT"}, true, "countries=IT,AT"},
+		{"single state", []string{"state=Maine"}, false, ""},
+		{"no area", []string{"mode=analog"}, false, ""},
+		{"unknown state", []string{"state=Maine,Atlantis"}, false, ""},
+		{"with callsign", []string{"state=Maine,Vermont", "callsign=W1ABC"}, false, ""},
+		{"with single county", []string{"state=Maine,Vermont", "county=York"}, false, ""},
+		{"two state filters", []string{"state=Maine,Vermont", "state=Ohio,Utah"}, false, ""},
+		{"states with row", []string{"state=Maine,Vermont"}, true, ""},
+	} {
+		var ff filterFlags
+		for _, f := range c.filters {
+			if err := ff.Set(f); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got := ""
+		if param, value, ok := repeaterBookAreaList(ff, c.row); ok {
+			got = param + "=" + value
+		}
+		if got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// An area list must reach the request, without the parameters it replaces.
+func TestQueryRepeaterBookSendsAreaList(t *testing.T) {
+	old := repeaterBookHttpClient
+	t.Cleanup(func() { repeaterBookHttpClient = old })
+	var query url.Values
+	repeaterBookHttpClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		query = r.URL.Query()
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Status:     "200 OK",
+			Header:     http.Header{},
+			Body: io.NopCloser(strings.NewReader(`{"count":2,"results":[
+				{"State":"Oregon","Use":"OPEN","Operational Status":"On-air"},
+				{"State":"Idaho","Use":"OPEN","Operational Status":"On-air"}]}`)),
+			Request: r,
+		}, nil
+	})}
+	var ff filterFlags
+	ff.Set("state=Oregon,Washington")
+	ff.Set("mode=analog")
+	res, err := QueryRepeaterBook(ff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := url.Values{"state_ids": {"41,53"}, "mode": {"analog"}}
+	if !reflect.DeepEqual(query, want) {
+		t.Errorf("query = %v, want %v", query, want)
+	}
+	if res.Count != 1 {
+		t.Errorf("got %d results, want 1 after local filtering", res.Count)
+	}
+}
+
+// Rest-of-world results contain country codes, but users filter by name.
+func TestQueryRepeaterBookFiltersCountriesByName(t *testing.T) {
+	oldClient, oldRow := repeaterBookHttpClient, rowRepeaterBookDB
+	t.Cleanup(func() { repeaterBookHttpClient, rowRepeaterBookDB = oldClient, oldRow })
+	rowRepeaterBookDB = true
+	repeaterBookHttpClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Status:     "200 OK",
+			Header:     http.Header{},
+			Body: io.NopCloser(strings.NewReader(`{"count":3,"results":[
+				{"Country":"LU","Use":"OPEN","Operational Status":"On-air"},
+				{"Country":"LI","Use":"OPEN","Operational Status":"On-air"},
+				{"Country":"DE","Use":"OPEN","Operational Status":"On-air"}]}`)),
+			Request: r,
+		}, nil
+	})}
+	for _, f := range []string{"country=Luxembourg,Liechtenstein", "country=LU,LI"} {
+		var ff filterFlags
+		if err := ff.Set(f); err != nil {
+			t.Fatal(err)
+		}
+		res, err := QueryRepeaterBook(ff)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Count != 2 {
+			t.Errorf("%s: got %d results, want 2", f, res.Count)
+		}
+	}
+}
